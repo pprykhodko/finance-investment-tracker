@@ -1,0 +1,171 @@
+# Finance Investment Tracker — first-version implementation plan
+
+[SPEC.md](SPEC.md) defines the first local release. Build and verify the full first-version backend before starting React. Review the later-release roadmap after the local release is accepted.
+
+The tables are in dependency order. A task can start once its listed dependencies are complete. Apply the relevant design decisions before implementation, follow [test-driven development](#test-driven-development), and update the database design and OpenAPI contracts as they change. Task IDs beginning with S refer to the acceptance criteria in [SPEC.md](SPEC.md#features-and-acceptance-criteria).
+
+## Starting point and delivery approach
+
+The repository starts with a FastAPI demo in root `main.py` and two routes, `GET /` and `GET /hello/{name}`. The first backend increment will introduce the package layout, dependency manifest and lockfile, database and migrations, test suite, and CI. The current demo run and check commands are in [AGENTS.md](AGENTS.md).
+
+Implement one backend module at a time and explain significant choices and trade-offs before implementing them. Keep route handlers, domain rules, persistence, and validation separately testable. Introduce abstractions and dependencies where a concrete use case needs them. Use React and TypeScript as a learning goal by building typed screens and forms against the completed backend contract.
+
+The backend milestone is an independently runnable API with the first-release business rules, integrations, tests, and documented contracts in place. The frontend milestone is a working React app integrated with that API. The first release is complete when the integrated app passes the [local acceptance scenarios](SPEC.md#local-release-acceptance). The later roadmap covers public deployment and further features.
+
+### Test-driven development
+
+Use TDD for backend and frontend behavior changes, including bug fixes. Work through one example at a time.
+
+1. **Red** — Write a test for the expected behavior or reproduce the bug in a regression test. Run it and verify that it fails for the expected reason.
+2. **Green** — Implement the smallest change that makes the test pass. Rerun the affected tests.
+3. **Refactor** — Improve the implementation and tests where needed, then rerun the tests to confirm the behavior still holds.
+
+After each task, run the tests and available quality checks for the affected area. For changes to shared behavior such as authorization or balance calculations, also run checks for dependent modules immediately. Run the full available suite before completing each stage. Record completed checks and any gaps in [PROGRESS.md](PROGRESS.md).
+
+## Technology stack
+
+| Area | Planned stack | Purpose |
+| --- | --- | --- |
+| API and environments | Python, FastAPI, Pydantic, Poetry, Uvicorn | Implement HTTP endpoints and typed validation, lock dependencies, and run the ASGI application. Confirm the Python version in D01. |
+| Database | PostgreSQL, SQLAlchemy 2, Alembic | Persist user and financial records, keep related writes in one transaction, and version schema changes. Confirm the session model in D01. |
+| Background jobs | Celery, Redis, Celery Beat | Run scheduled bank rate collection and subscription expense processing with retries. Keep durable financial records, exchange rates, and the required job history in PostgreSQL. |
+| Frontend and navigation | React, TypeScript, Vite, React Router | Build the first-release screens and protected navigation after B17. |
+| Frontend data and forms | TanStack Query, React Hook Form, Zod | Handle server data, mutations, form state, and request validation. Consider Zustand if a concrete shared client-state use case arises. |
+| Styling and charts | Tailwind CSS, shadcn/ui, Recharts | Build the interface and personal finance charts. Reserve Lightweight Charts for the later market data increment. |
+| Infrastructure and CI | Docker, Docker Compose, GitHub Actions | Provide reproducible environments and run automated checks. The production candidate adds Nginx and HTTPS. |
+| Quality and tests | Pytest, Ruff, mypy, ESLint, Prettier, Vitest, Playwright | Run backend tests, linting and typing, frontend linting and formatting, component tests, and end-to-end flows. |
+
+## 1. Design decisions
+
+| Task | Work | Depends on | Verification |
+| --- | --- | --- | --- |
+| D01 | Confirm the Python version, SQLAlchemy session model, and local API, database, and test workflows. | None | Record the agreed choices and the commands the foundation must support. |
+| D02 | Confirm supported currencies and banks. Inspect official bank and NBU APIs for rate history, quote direction, commission coverage, and access constraints. | None | Record supported scenarios and sample provider responses. Identify where the app can obtain a rate and where a commission is unavailable. |
+| D03 | Confirm first-administrator provisioning, session handling, and avatar storage. | None | Record how the administrator is created and describe how logout, blocking, and avatar operations will be verified. |
+| D04 | Confirm financial edge cases and update the conceptual data model and API drafts for the agreed first-version flows. Decide monetary rounding, commission reporting, dashboard currency presentation, and what happens when a rate or commission is unavailable. Confirm calendar recurrence and handling of due or missed charges. | D02 | Walk through example transfers, limit conversions, and subscription charges with and without a dated rate. Record expected balances, expense entries, and any provisional status. Include a short-month recurrence example and a delayed worker run. |
+
+### Provider research to carry forward into D02
+
+- Evaluate monobank and PrivatBank as candidates for the first supported Ukrainian banks. Earlier review found that monobank documents a public rate list and exposes commission for a recorded operation via an authenticated statement. PrivatBank documents public cash and cashless rates. D02 must confirm coverage for the supported currencies and operation types, the direction of each quote, and any commission data available before an operation. [monobank open API](https://api.monobank.ua/docs/index.html) · [PrivatBank exchange rates](https://www.liqpay.ua/doc/api/public/exchange)
+- Use dated official NBU reference rates to convert expenses for limits. Use the bank's applicable rate and available commission for transfer previews and subscription debits. Verify support for dated lookups and determine how to convert a pair where both currencies differ from UAH. [NBU exchange rate API](https://bank.gov.ua/admin_uploads/article/Instr_API_KURS_VAL_Full_eng.pdf#page=3)
+
+## 2. Backend
+
+| Task | Work | Depends on | Verification |
+| --- | --- | --- | --- |
+| B01 | Set up `backend/` with FastAPI, Poetry, typed settings, environment examples, and the API entry point. | D01 | Install from the lockfile and start the API with the documented local settings. |
+| B02 | Set up PostgreSQL, SQLAlchemy 2, Alembic, and Docker Compose. | B01 | Start PostgreSQL, apply migrations to an empty database, and open an application database session. |
+| B03 | Add liveness and readiness endpoints, Pytest, Ruff, mypy, and GitHub Actions. | B02 | Check readiness with PostgreSQL available and unavailable. Run the initial tests, lint, and type checks locally and in CI. |
+| B04 | Build identity, password hashing, registration, login, JWT access and refresh, logout, and authorization. Add administrator provisioning, account listing, and blocking. S01, S11. | B02, D03 | Test registration, rejected credentials, rotation, logout, ownership checks, blocked login, active session revocation, and administrator-only access. |
+| B05 | Build the profile and avatar API. S02. | B04 | Change a display name and upload an avatar, then reload the profile. Test invalid uploads and attempts to edit another user's profile. |
+| B06 | Build accounts, native currencies, bank associations, opening balances, and archiving. S03. | B04, D04 | Create accounts in different currencies, verify opening balances, and test ownership and archive behavior. |
+| B07 | Build categories and starter category provisioning on registration. S04. | B04 | Verify starter categories for new users, custom category edits, category ownership, and archived category behavior. |
+| B08 | Configure Celery, Redis, and Celery Beat for scheduled jobs and persist the job status needed by the administrator. | B02 | Run a scheduled test job and verify recorded success, failure, and retry outcomes. |
+| B09 | Integrate supported banks and store dated exchange rates daily. S07. | B08, D02, D04 | Verify rate direction and date with provider fixtures, simulate an outage, and confirm the last stored rate remains available and retries do not create duplicate history entries. |
+| B10 | Integrate the official NBU rates used to convert expenses for limits. S08. | B02, D02, D04 | Resolve rates on historical expense dates, verify conversions against fixtures, and test missing-rate handling. |
+| B11 | Build income and expense entries, balance calculations, same-currency transfers, and transaction listing. S03, S05, S06. | B06, B07 | Test balance changes after create, edit, and delete. Verify transaction queries, account ownership, rollback, and concurrent writes against PostgreSQL. |
+| B12 | Build previews and recording for cross-currency transfers, including both calculation directions and commission edits. S06. | B09, B11 | Test known and unknown commission, fixed-debit and fixed-credit calculations, and atomic balance recalculation after an edit or deletion. |
+| B13 | Build overall and category limits with a single selected currency. S08. | B10, B11 | Verify one expense updates both relevant limits at the dated NBU rate. Check that transfers are excluded and an exceeded limit allows another expense. |
+| B14 | Build subscription schedules, automatic expense posting, and provisional charge correction. S10. | B09, B11 | Run a due charge twice and verify a single expense. Verify same-currency and bank-converted charges, the selected account balance, and correction of the existing expense when the dated rate arrives. |
+| B15 | Build the administrator's job status API for rate collection and subscription expenses. S12. | B04, B09, B14 | Verify that an administrator can see recent outcomes for both job types and a regular account cannot access them. |
+| B16 | Build the Home analytics API. S09. | B12, B13, B14 | Reconcile balances, cash flow, spending by category, history, and limit usage against fixtures with opening balances, transfers, edited transactions, and subscriptions. |
+| B17 | Complete first-version backend verification, review query plans, indexes, API security, and errors, and finalize OpenAPI documentation, demo data, and local startup instructions. | B03, B05, B15, B16 | Start the backend from a clean database. Run CI and the integration suite, verify the documented endpoints with Swagger or Postman, and check setup and migration using only the written instructions. |
+
+## 3. Frontend and local release
+
+| Task | Work | Depends on | Verification |
+| --- | --- | --- | --- |
+| F01 | Set up `frontend/` with React, TypeScript, Vite, React Router, Tailwind CSS, shadcn/ui, ESLint, Prettier, typed API access, and TanStack Query. | B17 | Build the app, verify the public and protected navigation, and make a typed request to the documented backend. |
+| F02 | Build Login, Register, and Profile, including token refresh, avatar upload, and sign-out. Use React Hook Form and Zod for forms and validation. S01, S02. | F01 | Register and sign in, update the profile, refresh a session, and verify protected routing after sign-out or session revocation. |
+| F03 | Build Home for accounts, categories, transactions, transfers, spending limits, and analytics. Use Recharts for finance charts. S03–S09. | F02 | Exercise expense entry, transfer preview and correction, filtering, and limit updates against the backend. Verify displayed currencies and balances. |
+| F04 | Build Calendar and the Add Subscription form. S10. | F02 | Save a recurring subscription with manually entered pricing and a selected account. Verify future dates and the resulting expense in the integrated test flow. |
+| F05 | Build administrator account controls and background job status views. S11, S12. | F02 | List and block a test account, verify its session is revoked, and check job outcomes and ordinary-user access restrictions. |
+| F06 | Finish responsive layouts, accessibility, loading, error and empty states, performance checks, local setup, and first-release acceptance. | F03, F04, F05 | Start from an empty database using the documented steps. Run backend checks, frontend checks, Vitest component and integration tests, and Playwright flows. Perform the three [local release acceptance scenarios](SPEC.md#local-release-acceptance) with the administrator and test accounts. |
+
+## Independent tasks
+
+Tasks in each group have no dependency on one another once their stated prerequisites are met. The groups show where work can proceed independently within the backend-first sequence.
+
+| When | Independent tasks |
+| --- | --- |
+| At the start of planning | D01 local foundation decisions, D02 provider research, D03 identity and profile decisions |
+| Once B02, D02, D03, and D04 are complete | B03 health and CI, B04 identity, B08 scheduled job infrastructure, B10 NBU rate integration |
+| After B04 and D04 | B05 profile, B06 accounts, B07 categories |
+| Once B08, B06, B07, D02, and D04 are complete | B09 bank rate history and B11 transactions |
+| Once B09, B10, and B11 are complete | B12 cross-currency transfers, B13 spending limits, B14 subscription processing |
+| After F02 | F03 Home, F04 Calendar, F05 administrator views |
+
+## Backend architecture
+
+### Structure and ownership
+
+The monorepo will use `backend/` for the FastAPI application, migrations, tests, and Poetry configuration, and `frontend/` for the React application after B17. Use a modular monolith with one backend application and one PostgreSQL database. The shared database lets services enforce relationships and commit changes across financial modules atomically. Module boundaries keep business rules discoverable as the application grows.
+
+| Module | Owns | Collaborates with |
+| --- | --- | --- |
+| Identity | Users, credentials, sessions, profile, administrator roles, and account blocking | Invokes category seeding during registration. Supplies authorization for administrative job status views. |
+| Accounts | Account metadata, opening balances, archive lifecycle | Uses transaction reads for account balances |
+| Categories | Category management, starter categories, archive lifecycle | Used by identity, transactions, and budgets |
+| Transactions | Income, expenses, transfers, and balance deltas | Validates account and category references through their repositories |
+| Exchange rates | Bank and NBU rate integration, stored rates, and scheduled refresh | Supplies bank rates for transfers and subscription debits and dated NBU rates for limits |
+| Subscriptions | Recurrence schedules, scheduled expenses, and provisional debit corrections | Uses exchange rates and the transaction service to record and correct expenses |
+| Budgets | Monthly category limits and utilization | Uses expense aggregates and category ownership |
+| Analytics | Read-only dashboard, cash flow, spending and balance series | Uses account and transaction read queries |
+| Goals and import (later) | Goal progress, CSV previews and import batches | Imports through the transaction service within a batch transaction |
+| Market data and watchlists (later) | Provider adapters, assets, OHLCV history, watchlists | Supplies dated prices to portfolio analytics |
+| Portfolio (later) | Holdings, trades, cost basis and performance | Uses market data and financial accounts |
+| Extended finance (later) | Simulations, cross-currency reports, and notifications | Uses portfolio and personal finance read queries |
+
+Within each module, route handlers translate HTTP requests and resolve the current user. Pydantic schemas define input and output contracts. Services enforce use-case rules and control transaction boundaries. Repositories perform database queries and can flush changes within the caller's transaction. SQLAlchemy models describe persisted data. Keep shared code focused on configuration, database session setup, cross-module error mapping, and other demonstrated needs. For cross-module operations, call the owning service or a focused repository or read query. Use database startup and migration tooling independently of the HTTP application.
+
+For example, the transaction service checks ownership of both transfer accounts and owns the database transaction that records the transfer. Balance queries reflect both sides of that record. A scheduled subscription charge calls the same expense use case used by the API. Celery workers and Beat run as separate processes using the same application modules and ownership rules.
+
+### Architecture trade-offs
+
+| Option | Benefit | Cost |
+| --- | --- | --- |
+| Single app organized primarily by technical layer | Simple startup and shared database transactions. A practical structure for a small CRUD app. | Accounts, spending, budgets, and investment rules would be spread across shared route, service, and repository directories. |
+| Modular monolith with layers within each domain module | Keeps each financial workflow together and supports atomic cross-module operations in PostgreSQL. One backend API is straightforward to run, test, and integrate. | Modules share a deployment and database. Developers must explicitly maintain ownership and dependency boundaries. |
+| Independently deployed services | Individual capabilities can be released and scaled separately. | Network failures, retries, distributed consistency, and operational tooling increase complexity, especially when an operation affects multiple financial records. |
+
+The project uses the modular monolith so the first release can verify financial consistency while keeping the code navigable as more features arrive. Revisit service separation if a capability develops a concrete need for independent scaling, releases, or fault isolation.
+
+### Technical proposals to confirm
+
+| Decision | Proposal and trade-off | Confirm before |
+| --- | --- | --- |
+| Database access | Use synchronous SQLAlchemy 2 sessions and synchronous DB-backed FastAPI handlers initially. This gives one transaction model to learn and operate. Revisit async if measured workload justifies it. | D01 |
+| Authentication | Use short-lived access JWTs and rotating refresh JWTs backed by revocable database sessions. Store refresh credential digests, lock the session during rotation, and check session state on protected requests so logout takes immediate effect. That adds a database read per protected request. Review token lifetimes, reuse handling, and browser transport before implementing auth. | D03 and B04 |
+| Money and time | Keep account balances in their native currencies and use exact decimals. A user-entered effective date avoids implicit time zone conversion in date-based reporting. Supported currencies and monetary precision remain to be confirmed. | D04 and B06 |
+| Balance computation | Derive balances from opening balances and entries, with a single record per transfer. This removes a source of drift and makes history reconstructable. Profile grouped reads before adding stored balances or snapshots. | B06 and B11 |
+| Financial write coordination | For a transaction mutation, lock the existing entry for edits and deletes, then lock affected accounts and referenced categories in a documented order. Include old and new references when editing. Archive operations take the same relevant row locks. Validation and writes run in one transaction. This serializes overlapping mutations and can add contention on busy accounts. | B11 and B12 |
+| Scheduled jobs and external data | Plan Celery, Redis, and Celery Beat for scheduled rate collection and subscription expenses in B08, B09, and B14. Persist results that the administrator needs to inspect and make operations safe to retry. Introduce the market provider adapter in a later increment after evaluating coverage, licensing, history, quotas, and cost. | B08 for MVP jobs, later for market data |
+| Investment accounting and FX | Define average-cost, fees, precision, valuation dates, and cash-account effects before designing trade storage. Define currency conversion and rates before extending monetary models. | Before the later portfolio and reporting increments |
+
+### Verification strategy
+
+- Unit tests cover money validation, sign rules, budget utilization, and analytics calculations.
+- PostgreSQL integration tests exercise ownership, foreign keys, migrations, rollback, edits, deletes, and concurrent writes using independent sessions.
+- HTTP tests cover authentication, validation errors, resource isolation, filtering, and response schemas. Use OpenAPI and Swagger or Postman to verify the released contract.
+- Integration tests for external data use controlled responses for timeouts, rate limits, retries, and stale data. Keep time and provider responses controllable in tests.
+- Verify corrections against a known ledger containing both a transfer and later account activity. Compare recorded balances and totals after creation, correction, and deletion. Check that transfer principal does not inflate income or expenses.
+- Exercise the scheduled expense flow with repeated job delivery, a missing dated bank rate, and subsequent rate correction. Check the original expense ID and date, the account balance, and the administrator's recorded job outcome.
+- Run the backend independently using the documented environment, migrations, development data, and CI checks before initializing the frontend.
+
+## Later-release roadmap
+
+Revisit the [feature candidates](SPEC.md#later-release-feature-candidates) after the local release is accepted. For each accepted increment, design and verify its backend before extending its frontend.
+
+| Candidate | Implementation and dependencies | Verification |
+| --- | --- | --- |
+| Goals and CSV import | Build savings goals and progress tracking. Add CSV parsing, validation, previews, duplicate detection, and idempotent imports using the transaction service. Expose goal progress and CSV upload, preview, and validation feedback. | Verify goal progress, row-level feedback, duplicate handling, and safe retry of a confirmed import. |
+| Market data and watchlists | Choose a market provider, then build its adapter, asset and historical price models, scheduled OHLCV collection, asset search, and watchlists. Add asset details, historical prices, and candlestick charts with Lightweight Charts. | Verify scheduled refresh, idempotent writes, caching, provider failures and rate limits, and ownership of watchlists. |
+| Investment portfolio | Use asset data and financial accounts to build portfolio and trade models for stock and ETF buys and sells. Add holdings, allocation, market value, average cost, realized and unrealized profit and loss, historical performance, analytics endpoints, and corresponding screens. | Reconcile example trade histories against cash movements, holdings, and independently calculated realized and unrealized results. |
+| Scenarios, reporting, and notifications | Build scenario calculations and an interactive simulator. Extend reporting with cross-currency totals and generate financial reports. Define and implement notification triggers and delivery. | Verify reproducible projections, converted totals with traceable exchange rates, report output, and notification behavior. |
+
+### Production release candidate
+
+1. Perform full-stack integration testing and resolve integration issues.
+2. Review application security and configure production Docker Compose, Nginx, and HTTPS.
+3. Finalize CI/CD, deploy after approval, and verify production startup and key user flows.
+4. Prepare screenshots and architecture diagrams, finalize the README and project documentation, and release `v1.0.0`.
