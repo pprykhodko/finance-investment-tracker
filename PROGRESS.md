@@ -4,10 +4,37 @@ This log tracks completed work and the next tasks for the first local release. T
 
 ## Next
 
-- **D01** — Agree on the Python version, SQLAlchemy session model, and local API, database, and test workflows.
-- **D02** and **D03** are also ready to start independently. They cover supported banks and currencies, and the administrator, session, and avatar design.
+- **D02 in progress** — Confirm banks and currencies with the owner, then verify historical cashless coverage, cross-pair handling and commission availability. D04 depends on D02.
+- **D03** can proceed independently on administrator provisioning, sessions and avatars.
 
-## Completed work
+## Work log
+
+### 2026-12-15 — D02 public API research started
+
+- Checked public responses from monobank, PrivatBank and the NBU without tokens. Recorded [sample fields and limitations](PLAN.md#d02-provider-research). Neither bank quote included a transaction fee. Confirm scope before finalizing provider support.
+
+### 2026-12-15 — D01 complete
+
+- Recorded the approved layout, environment isolation, hybrid workflow through B16, B17 containerization, dependencies, checks and coverage criteria. Updated contributor guidance and retained the current demo commands.
+- Checked document links, paths, task dependencies and diff whitespace. D01 covers design only. Runtime, dependency and hook checks belong to the implementation tasks. Continue with D02.
+
+### 2026-12-14 — Project skills
+
+- Installed 40 skills from `mattpocock/skills` in `.agents/skills/` and verified each entry in `skills-lock.json` has a corresponding `SKILL.md`. The installer reported medium and critical risk findings that have not been independently reviewed. D01 remains open.
+
+### 2026-12-13 — D01 database access decision
+
+- Confirmed the modular monolith and [asynchronous SQLAlchemy with Psycopg 3](PLAN.md#asynchronous-database-access). Updated the dependency declaration and B02 checks, then checked the plan for conflicting session guidance. Verify the asyncio extra during dependency resolution in B02.
+
+### 2026-12-13 — D01 version approval
+
+- Recorded the [approved backend versions](PLAN.md#approved-backend-versions) and checked SQLAlchemy and FastAPI guidance on synchronous and asynchronous database access. Psycopg 3 supports both approaches. The session model is pending owner confirmation.
+
+### 2026-12-13 — D01 compatibility research
+
+- Poetry 2.4.1 resolved a temporary project targeting Python `>=3.14,<3.15`. A separate binary-only pip dry run succeeded on Windows x64 with CPython 3.14.6. No project dependencies were installed.
+- Candidate versions: FastAPI 0.168.0, Uvicorn 0.56.0, Pydantic 2.14.4, SQLAlchemy 2.1.10, Alembic 1.20.1, Psycopg 3.3.10 with binary support, Celery 5.7.0 with Redis support, redis-py 8.2.0, Pytest 9.2.0, Ruff 0.17.7, and mypy 2.4.1.
+- Proposed runtime: Python 3.14.11, PostgreSQL 18.7, and Redis Server 8.2.x. Docker Engine was unavailable, so service integration and Linux workers remain untested. Confirm the runtime and driver with the owner before adoption. D01 is still open.
 
 ### 2026-12-13 — Contributor guidance interview
 

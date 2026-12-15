@@ -61,6 +61,13 @@ For example, with limits set in UAH, a 10 EUR grocery expense valued at 440 UAH 
 - The first release uses conventional application development. AI, machine learning, PyTorch, stock price prediction, RAG, LLMs, vector databases, and AI agents are outside the current scope.
 - Review the [later-release candidates](#later-release-feature-candidates) and public deployment after local acceptance.
 
+### Technical acceptance criteria
+
+- Keep development and testing isolated. Each has a separate PostgreSQL container, credentials, persistent volume and Redis instance. Restarting containers preserves both databases, including manually entered test records.
+- Reject missing required settings. Database tests must stop before writes if the connected database cannot be verified as the isolated test target. Running the suite twice must preserve manual records. Running the test data script twice must create no duplicates.
+- Complete and verify the containerized backend before starting the frontend. Follow the [local workflow](PLAN.md#local-workflow) for setup and checks.
+- Require strict typing and at least 80% overall backend line coverage in CI. For module acceptance require 100% for financial calculations including balances, currency conversion, commissions and limits, at least 95% for authentication and access control, and at least 90% for other business logic. Verify branches, boundary values and failures in critical calculations.
+
 ## Business rules
 
 | Rule | Required behavior |

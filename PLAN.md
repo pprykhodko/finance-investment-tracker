@@ -26,41 +26,113 @@ After each task, run the tests and available quality checks for the affected are
 
 | Area | Planned stack | Purpose |
 | --- | --- | --- |
-| API and environments | Python, FastAPI, Pydantic, Poetry, Uvicorn | Implement HTTP endpoints and typed validation, lock dependencies, and run the ASGI application. Confirm the Python version in D01. |
-| Database | PostgreSQL, SQLAlchemy 2, Alembic | Persist user and financial records, keep related writes in one transaction, and version schema changes. Confirm the session model in D01. |
+| API and environments | Python, FastAPI, Pydantic, pydantic-settings, Poetry, Uvicorn | Validate settings and HTTP contracts, lock dependencies and run the ASGI application. |
+| Database | PostgreSQL, SQLAlchemy 2 asyncio, Psycopg 3, Alembic | Use asynchronous sessions for application data access, keep related writes in one transaction, and version schema changes. |
 | Background jobs | Celery, Redis, Celery Beat | Run scheduled bank rate collection and subscription expense processing with retries. Keep durable financial records, exchange rates, and the required job history in PostgreSQL. |
 | Frontend and navigation | React, TypeScript, Vite, React Router | Build the first-release screens and protected navigation after B17. |
 | Frontend data and forms | TanStack Query, React Hook Form, Zod | Handle server data, mutations, form state, and request validation. Consider Zustand if a concrete shared client-state use case arises. |
 | Styling and charts | Tailwind CSS, shadcn/ui, Recharts | Build the interface and personal finance charts. Reserve Lightweight Charts for the later market data increment. |
 | Infrastructure and CI | Docker, Docker Compose, GitHub Actions | Provide reproducible environments and run automated checks. The production candidate adds Nginx and HTTPS. |
-| Quality and tests | Pytest, Ruff, mypy, ESLint, Prettier, Vitest, Playwright | Run backend tests, linting and typing, frontend linting and formatting, component tests, and end-to-end flows. |
+| Quality and tests | Pytest, pytest-asyncio, HTTPX, pytest-cov, Ruff, mypy, pre-commit, ESLint, Prettier, Vitest, Playwright | Test async behavior and HTTP requests, measure coverage, check formatting, lint and verify types. |
+
+### Approved backend versions
+
+The owner approved this baseline on 2026-12-13. Introduce each dependency with its planned task. Use Python 3.14.11 for local development, containers, and CI. The compatibility check targeted the Python 3.14 series.
+
+| Area | Versions |
+| --- | --- |
+| Runtime and tooling | Python 3.14.11, Poetry 2.4.1 |
+| HTTP API | FastAPI 0.168.0, Uvicorn 0.56.0, Pydantic 2.14.4 |
+| Persistence | PostgreSQL 18.7, `SQLAlchemy[asyncio]` 2.1.10, Alembic 1.20.1, `psycopg[binary]` 3.3.10 |
+| Background processing | `celery[redis]` 5.7.0 including Beat, Redis Server 8.2.x. Compatible resolved dependencies include redis-py 8.2.0 and Kombu 5.7.0. |
+| Checks | Pytest 9.2.0, Ruff 0.17.7, mypy 2.4.1 |
+
+Verify versions before locking the newly approved pydantic-settings (runtime) and pytest-asyncio, HTTPX, pytest-cov and pre-commit (development). Ruff handles Python linting and formatting. Use mypy in strict mode for types. No separate Flake8 dependency is planned.
+
+## Local workflow
+
+These are target commands from the repository root in PowerShell. Use [the demo instructions](AGENTS.md#run-and-check) until the corresponding tasks land.
+
+Through B16, run FastAPI, owner-managed Alembic, tests and checks locally using Poetry and root `.venv/`. Run PostgreSQL in Docker from B02. Add Redis, Celery workers and Beat in Linux containers at B08. Containerize the API after B16 and verify the full backend in B17.
+
+| Root Compose file | Compose `name` | Default host ports |
+| --- | --- | --- |
+| `docker-compose-dev.yml` | `finance-tracker-dev` | API 8000, PostgreSQL 5432, Redis 6379, frontend 5173 after B17 |
+| `docker-compose-test.yml` | `finance-tracker-test` | Optional API 8001, PostgreSQL 5433, Redis 6380 |
+| `docker-compose-prod.yml` | `finance-tracker-prod` | Define during production preparation after local acceptance |
+
+Use three standalone files, separate networks and named volumes per project. Bind local PostgreSQL and Redis to loopback. Keep container ports 5432 and 6379. Start test Redis only for tests that need it.
+
+Keep one private root `.env` and commit only the placeholder template `.env.example`. Allow local port overrides. Use `APP_ENV` to select `DevelopmentSettings`, `TestingSettings` or `ProductionSettings` derived from a shared Pydantic Settings base. Validate required values at startup. Use separate `POSTGRES_` and `TEST_POSTGRES_` variables for `HOST`, `PORT`, `DB`, `USER` and `PASSWORD`. Default to localhost and databases `finance_tracker` and `finance_tracker_test` respectively. Override host and port inside Compose with service names and internal ports.
+
+```powershell
+poetry install
+docker compose -f docker-compose-dev.yml up -d
+docker compose -f docker-compose-test.yml up -d
+poetry run uvicorn backend.main:app --reload
+```
+
+Start the relevant environment and have the owner prepare its schema before database work. The Uvicorn command is for hybrid development.
+
+### Tests and checks
+
+Pytest selects `testing` before loading settings. Reject matching development and test targets. Verify the actual database identity and schema before writes. Stop on uncertainty. Use fixture rollback where possible. For committed or concurrent tests remove only records owned by that run. Never truncate shared test data. Provide an optional idempotent demo script under `scripts/` restricted to the test database.
+
+Group tests by directory and add markers as needed for `slow`, `database`, `redis`, `concurrency` and `smoke`. Keep unit tests independent of running services. Mock external APIs.
+
+```powershell
+poetry run pytest tests/unit
+poetry run pytest tests/integration
+poetry run pytest tests/api
+poetry run pytest -m concurrency
+poetry run pytest -m "not database and not redis"
+poetry run pytest
+poetry run pytest --cov=backend --cov-report=term-missing --cov-fail-under=80
+poetry run ruff check .
+poetry run ruff format --check .
+poetry run mypy src/backend tests
+poetry run pre-commit install
+poetry run pre-commit run --all-files
+```
+
+Configure strict mypy in `pyproject.toml`. At task completion run related tests, lint, formatting and type checks. Review module coverage against [technical acceptance criteria](SPEC.md#technical-acceptance-criteria). Run all available checks at stage completion and before the owner commits. Start simulated review when the owner signals readiness.
+
+Configure root `.pre-commit-config.yaml` for Ruff lint and format checks, strict mypy, unit tests, YAML validation, trailing whitespace and private key detection. Install hooks once. CI repeats these checks and runs integration and API tests with the overall coverage threshold on the full suite.
 
 ## 1. Design decisions
 
 | Task | Work | Depends on | Verification |
 | --- | --- | --- | --- |
-| D01 | Confirm the Python version, SQLAlchemy session model, and local API, database, and test workflows. | None | Record the agreed choices and the commands the foundation must support. |
+| D01 | **Complete.** Adopt the [approved versions](#approved-backend-versions), [async sessions](#asynchronous-database-access) and [local workflow](#local-workflow). | None | Decisions and target commands recorded. Verify runtime behavior in the backend tasks below. |
 | D02 | Confirm supported currencies and banks. Inspect official bank and NBU APIs for rate history, quote direction, commission coverage, and access constraints. | None | Record supported scenarios and sample provider responses. Identify where the app can obtain a rate and where a commission is unavailable. |
 | D03 | Confirm first-administrator provisioning, session handling, and avatar storage. | None | Record how the administrator is created and describe how logout, blocking, and avatar operations will be verified. |
 | D04 | Confirm financial edge cases and update the conceptual data model and API drafts for the agreed first-version flows. Decide monetary rounding, commission reporting, dashboard currency presentation, and what happens when a rate or commission is unavailable. Confirm calendar recurrence and handling of due or missed charges. | D02 | Walk through example transfers, limit conversions, and subscription charges with and without a dated rate. Record expected balances, expense entries, and any provisional status. Include a short-month recurrence example and a delayed worker run. |
 
-### Provider research to carry forward into D02
+### D02 provider research
 
-- Evaluate monobank and PrivatBank as candidates for the first supported Ukrainian banks. Earlier review found that monobank documents a public rate list and exposes commission for a recorded operation via an authenticated statement. PrivatBank documents public cash and cashless rates. D02 must confirm coverage for the supported currencies and operation types, the direction of each quote, and any commission data available before an operation. [monobank open API](https://api.monobank.ua/docs/index.html) · [PrivatBank exchange rates](https://www.liqpay.ua/doc/api/public/exchange)
+Public samples checked on 2026-12-15 without personal tokens. These excerpts illustrate response formats. Provider selection and supported pairs are pending owner approval.
+
+| Source | Sample fields | Implications |
+| --- | --- | --- |
+| [monobank](https://api.monobank.ua/bank/currency) | `{"currencyCodeA":978,"currencyCodeB":980,"date":1797317473,"rateBuy":48.56,"rateSell":49.249}` | Observed EUR/UAH, USD/UAH and EUR/USD. [API documentation](https://api.monobank.ua/docs/index.html) describes a cached list refreshed at most once per five minutes. The authenticated statement example includes commission on recorded activity. |
+| [PrivatBank cashless rates](https://www.liqpay.ua/doc/api/public/exchange) | `{"ccy":"EUR","base_ccy":"UAH","buy":"48.50000","sale":"49.26108"}` | `coursid=11` returned EUR/UAH and USD/UAH without a quote timestamp. Track collection time separately. |
+| [NBU dated reference](https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=EUR&date=20250115&json) | `{"cc":"EUR","rate":43.3218,"exchangedate":"15.01.2025"}` | Supports a historical lookup for spending limits. |
+
+For a EUR/UAH quote, the bank sells EUR when the user converts UAH to EUR and buys EUR in the reverse direction. Fixing the destination amount changes the calculation, leaving the quote side unchanged. Neither public bank sample gives a transaction-specific commission. An absent fee is unknown. Verify historical cashless availability, transaction applicability and cross-pair rules before closing D02. Keep daily snapshots. A later quote alone cannot establish the rate for a missed date.
 - Use dated official NBU reference rates to convert expenses for limits. Use the bank's applicable rate and available commission for transfer previews and subscription debits. Verify support for dated lookups and determine how to convert a pair where both currencies differ from UAH. [NBU exchange rate API](https://bank.gov.ua/admin_uploads/article/Instr_API_KURS_VAL_Full_eng.pdf#page=3)
 
 ## 2. Backend
 
 | Task | Work | Depends on | Verification |
 | --- | --- | --- | --- |
-| B01 | Set up `backend/` with FastAPI, Poetry, typed settings, environment examples, and the API entry point. | D01 | Install from the lockfile and start the API with the documented local settings. |
-| B02 | Set up PostgreSQL, SQLAlchemy 2, Alembic, and Docker Compose. | B01 | Start PostgreSQL, apply migrations to an empty database, and open an application database session. |
-| B03 | Add liveness and readiness endpoints, Pytest, Ruff, mypy, and GitHub Actions. | B02 | Check readiness with PostgreSQL available and unavailable. Run the initial tests, lint, and type checks locally and in CI. |
+| B01 | Configure root Poetry files, the `src/backend/` package, typed settings, environment template and FastAPI entry point. | D01 | Install from the lockfile, start the API and test environment selection and missing settings. |
+| B02 | Configure isolated dev and test PostgreSQL services, SQLAlchemy asyncio with Psycopg 3 and owner-managed Alembic. | B01 | Verify async dependency resolution, isolation and persistence across restarts. After owner migrations, query via `AsyncSession` and verify rollback. |
+| B03 | Add health endpoints, async and HTTP test support, coverage, Ruff, strict mypy, pre-commit and GitHub Actions. | B02 | Test readiness with and without PostgreSQL, reject unsafe test targets and verify manual data survives repeat runs. Check hooks without services and the full suite in CI. |
 | B04 | Build identity, password hashing, registration, login, JWT access and refresh, logout, and authorization. Add administrator provisioning, account listing, and blocking. S01, S11. | B02, D03 | Test registration, rejected credentials, rotation, logout, ownership checks, blocked login, active session revocation, and administrator-only access. |
 | B05 | Build the profile and avatar API. S02. | B04 | Change a display name and upload an avatar, then reload the profile. Test invalid uploads and attempts to edit another user's profile. |
 | B06 | Build accounts, native currencies, bank associations, opening balances, and archiving. S03. | B04, D04 | Create accounts in different currencies, verify opening balances, and test ownership and archive behavior. |
 | B07 | Build categories and starter category provisioning on registration. S04. | B04 | Verify starter categories for new users, custom category edits, category ownership, and archived category behavior. |
-| B08 | Configure Celery, Redis, and Celery Beat for scheduled jobs and persist the job status needed by the administrator. | B02 | Run a scheduled test job and verify recorded success, failure, and retry outcomes. |
+| B08 | Configure separate dev and test Redis containers, Celery workers and Beat. Persist job status for administration. | B02 | Verify isolation and scheduled job success, failure and retry outcomes. |
 | B09 | Integrate supported banks and store dated exchange rates daily. S07. | B08, D02, D04 | Verify rate direction and date with provider fixtures, simulate an outage, and confirm the last stored rate remains available and retries do not create duplicate history entries. |
 | B10 | Integrate the official NBU rates used to convert expenses for limits. S08. | B02, D02, D04 | Resolve rates on historical expense dates, verify conversions against fixtures, and test missing-rate handling. |
 | B11 | Build income and expense entries, balance calculations, same-currency transfers, and transaction listing. S03, S05, S06. | B06, B07 | Test balance changes after create, edit, and delete. Verify transaction queries, account ownership, rollback, and concurrent writes against PostgreSQL. |
@@ -69,13 +141,13 @@ After each task, run the tests and available quality checks for the affected are
 | B14 | Build subscription schedules, automatic expense posting, and provisional charge correction. S10. | B09, B11 | Run a due charge twice and verify a single expense. Verify same-currency and bank-converted charges, the selected account balance, and correction of the existing expense when the dated rate arrives. |
 | B15 | Build the administrator's job status API for rate collection and subscription expenses. S12. | B04, B09, B14 | Verify that an administrator can see recent outcomes for both job types and a regular account cannot access them. |
 | B16 | Build the Home analytics API. S09. | B12, B13, B14 | Reconcile balances, cash flow, spending by category, history, and limit usage against fixtures with opening balances, transfers, edited transactions, and subscriptions. |
-| B17 | Complete first-version backend verification, review query plans, indexes, API security, and errors, and finalize OpenAPI documentation, demo data, and local startup instructions. | B03, B05, B15, B16 | Start the backend from a clean database. Run CI and the integration suite, verify the documented endpoints with Swagger or Postman, and check setup and migration using only the written instructions. |
+| B17 | Containerize the API after B16 using the root Dockerfile and `.dockerignore`. Finalize OpenAPI, startup instructions and the test-only demo script. Review plans, indexes, security and errors. | B03, B05, B15, B16 | Verify the full backend from a fresh isolated database with owner-applied migrations. Seed twice without duplicates. Run CI, check coverage and verify all endpoints with Swagger or Postman. |
 
 ## 3. Frontend and local release
 
 | Task | Work | Depends on | Verification |
 | --- | --- | --- | --- |
-| F01 | Set up `frontend/` with React, TypeScript, Vite, React Router, Tailwind CSS, shadcn/ui, ESLint, Prettier, typed API access, and TanStack Query. | B17 | Build the app, verify the public and protected navigation, and make a typed request to the documented backend. |
+| F01 | Set up `src/frontend/` with React, TypeScript, Vite, React Router, Tailwind CSS, shadcn/ui, ESLint, Prettier, typed API access, and TanStack Query. | B17 | Build the app, verify public and protected navigation, and make a typed request to the documented backend. |
 | F02 | Build Login, Register, and Profile, including token refresh, avatar upload, and sign-out. Use React Hook Form and Zod for forms and validation. S01, S02. | F01 | Register and sign in, update the profile, refresh a session, and verify protected routing after sign-out or session revocation. |
 | F03 | Build Home for accounts, categories, transactions, transfers, spending limits, and analytics. Use Recharts for finance charts. S03–S09. | F02 | Exercise expense entry, transfer preview and correction, filtering, and limit updates against the backend. Verify displayed currencies and balances. |
 | F04 | Build Calendar and the Add Subscription form. S10. | F02 | Save a recurring subscription with manually entered pricing and a selected account. Verify future dates and the resulting expense in the integrated test flow. |
@@ -99,7 +171,9 @@ Tasks in each group have no dependency on one another once their stated prerequi
 
 ### Structure and ownership
 
-The monorepo will use `backend/` for the FastAPI application, migrations, tests, and Poetry configuration, and `frontend/` for the React application after B17. Use a modular monolith with one backend application and one PostgreSQL database. The shared database lets services enforce relationships and commit changes across financial modules atomically. Module boundaries keep business rules discoverable as the application grows.
+Install `backend` from `src/backend/`. Reserve `src/frontend/` for React after B17. Keep migration files in `src/migrations/`, tests in `tests/` with shared fixtures in `tests/conftest.py`, and CI in `.github/workflows/`. Keep `pyproject.toml`, `poetry.lock`, `alembic.ini`, Docker and environment files at the root.
+
+Use a modular monolith with one PostgreSQL database per environment. Sharing a database across modules allows atomic financial updates while keeping service ownership explicit.
 
 | Module | Owns | Collaborates with |
 | --- | --- | --- |
@@ -130,11 +204,16 @@ For example, the transaction service checks ownership of both transfer accounts 
 
 The project uses the modular monolith so the first release can verify financial consistency while keeping the code navigable as more features arrive. Revisit service separation if a capability develops a concrete need for independent scaling, releases, or fault isolation.
 
+### Asynchronous database access
+
+D01 confirms the modular monolith and asynchronous SQLAlchemy 2 with Psycopg 3. Configure `create_async_engine()` with the `postgresql+psycopg` dialect and use `async_sessionmaker` for application sessions. Use async handlers for database I/O and keep pure financial calculations synchronous.
+
+Give each independent concurrent task its own `AsyncSession`. Pass the same session through the sequential steps of one financial operation so the service can commit or roll back all changes together. Load required relationships explicitly. In B08, verify how Celery workers manage event loops and database connections before reusing async services.
+
 ### Technical proposals to confirm
 
 | Decision | Proposal and trade-off | Confirm before |
 | --- | --- | --- |
-| Database access | Use synchronous SQLAlchemy 2 sessions and synchronous DB-backed FastAPI handlers initially. This gives one transaction model to learn and operate. Revisit async if measured workload justifies it. | D01 |
 | Authentication | Use short-lived access JWTs and rotating refresh JWTs backed by revocable database sessions. Store refresh credential digests, lock the session during rotation, and check session state on protected requests so logout takes immediate effect. That adds a database read per protected request. Review token lifetimes, reuse handling, and browser transport before implementing auth. | D03 and B04 |
 | Money and time | Keep account balances in their native currencies and use exact decimals. A user-entered effective date avoids implicit time zone conversion in date-based reporting. Supported currencies and monetary precision remain to be confirmed. | D04 and B06 |
 | Balance computation | Derive balances from opening balances and entries, with a single record per transfer. This removes a source of drift and makes history reconstructable. Profile grouped reads before adding stored balances or snapshots. | B06 and B11 |

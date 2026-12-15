@@ -13,7 +13,7 @@
 
 ## Engineering rules
 
-- Follow the [backend architecture](PLAN.md#backend-architecture). Work one module at a time in `backend/`. Start `frontend/` after B17 passes.
+- Follow the [backend architecture](PLAN.md#backend-architecture). Work one module at a time in `src/backend/`. Start `src/frontend/` only after B17 passes.
 - Follow the [financial rules](SPEC.md#business-rules). Check ownership, exact decimal arithmetic, atomic writes, and balance and transfer consistency when changing financial behavior.
 - Use strict typing (`mypy --strict` and TypeScript `strict: true`). Handle missing values explicitly. Avoid `Any` and justify any type-check suppression.
 - Use the [approved stack](PLAN.md#technology-stack) as needed. Before adding any other library, explain its purpose, alternatives, and trade-offs and get the owner's approval.
@@ -22,7 +22,7 @@
 ## Database and external services
 
 - The owner writes and runs all Alembic migration commands and manages migration files, even for delegated tasks. Raise schema mismatches, migration risks, and proposed fixes for discussion.
-- Before running database tests, verify that the connection targets a separate test database. You may run integration tests and create and clean up test data there. If isolation is uncertain or the schema is outdated, pause those tests and tell the owner.
+- Before database tests, verify the actual connection targets the separate test database and its schema is current. Otherwise pause and notify the owner. Roll back fixtures or remove only records created by that run. Preserve manual test data.
 - Mock external API responses in automated tests. Check public APIs separately as needed. Get explicit approval before using personal tokens.
 
 ## Run and check
@@ -32,4 +32,4 @@ From the repository root in PowerShell, start the current FastAPI app with `.\.v
 There is no automated test suite yet. With the app running, check `GET http://127.0.0.1:8000/` and `GET http://127.0.0.1:8000/hello/User`.
 
 - Follow [TDD](PLAN.md#test-driven-development) for features and fixes. Verify the test fails for the expected reason, implement the smallest passing change, then refactor and rerun tests.
-- Run relevant checks after each task. Include dependent modules when shared behavior changes. Run all available checks at the end of each stage. Report checks that could not run and why.
+- Use the [planned commands](PLAN.md#local-workflow) as they become available. At task completion run related tests, including dependent modules, Ruff lint and format checks, and strict mypy. Run all available checks at stage completion and before handing off for commit. Report gaps and reasons.
