@@ -15,6 +15,7 @@
 
 - Follow the [backend architecture](PLAN.md#backend-architecture). Work one module at a time in `src/backend/`. Start `src/frontend/` only after B17 passes.
 - Follow the [financial rules](SPEC.md#business-rules). Check ownership, exact decimal arithmetic, atomic writes, and balance and transfer consistency when changing financial behavior.
+- For [currency operations](SPEC.md#rate-selection), preserve quote sources and manual confirmations. Verify fees count once, financial changes are audited atomically and retries cannot duplicate charges.
 - Use strict typing (`mypy --strict` and TypeScript `strict: true`). Handle missing values explicitly. Avoid `Any` and justify any type-check suppression.
 - Use the [approved stack](PLAN.md#technology-stack) as needed. Before adding any other library, explain its purpose, alternatives, and trade-offs and get the owner's approval.
 - Refactor locally within the task. Agree on larger changes with the owner first.

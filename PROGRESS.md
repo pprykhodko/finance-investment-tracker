@@ -4,10 +4,15 @@ This log tracks completed work and the next tasks for the first local release. T
 
 ## Next
 
-- **D02 in progress** — Confirm banks and currencies with the owner, then verify historical cashless coverage, cross-pair handling and commission availability. D04 depends on D02.
-- **D03** can proceed independently on administrator provisioning, sessions and avatars.
+- **D03 in progress** — Agree on first-administrator provisioning, then sessions, blocking and avatar storage.
+- **D04** is unblocked by D02 and can proceed independently of D03.
 
 ## Work log
+
+### 2026-12-15 — D02 complete
+
+- Confirmed monobank and PrivatBank for UAH, USD and EUR and dated NBU references for limits. Recorded [provider constraints](PLAN.md#d02-provider-research), conversion and fee rules, audit history, missed subscriptions, retry and anomaly controls. Public sources cannot guarantee cashless history after downtime.
+- Updated design and verification tasks and contributor guidance. Checked local links, dependencies, decision coverage and diff whitespace. Runtime behavior remains for the backend tasks. Continue with D03.
 
 ### 2026-12-15 — D02 public API research started
 

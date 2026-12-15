@@ -16,7 +16,7 @@ The first version runs locally for the project owner. The owner has one administ
 | Home | Manage accounts, categories, income and expenses, transfers, overall and category limits, and financial analytics. |
 | Calendar | Add a subscription, select the account to charge, and see upcoming payments. The resulting expenses appear in Home. |
 
-Administrator access adds account listing and blocking and background job status. Financial records stay private to their owner.
+Administrators can list and block users, monitor jobs, retry rate synchronization and review suspicious quotes. Financial records stay private to their owner.
 
 ## Features and acceptance criteria
 
@@ -28,17 +28,26 @@ Administrator access adds account listing and blocking and background job status
 | S04 | Categories | Newly registered users receive starter categories. A user can manage their own income and expense categories. A category used in past transactions can be archived while remaining visible in history. |
 | S05 | Income and expenses | A user can record, edit, and delete entries with a date, amount, account, and compatible category. The transaction list supports filtering, search, stable sorting, and pagination. Each mutation is reflected in the account balance. |
 | S06 | Transfers and commission corrections | A user can transfer between their own accounts. Both balance effects are applied together. Cross-currency previews work in both directions and follow the commission and editing rules below. The transferred principal is excluded from income, expenses, and limit usage. |
-| S07 | Bank exchange rate history | The tracker collects and stores supported bank rates daily, with the bank, currency pair, and effective date or timestamp. The last applicable stored rate remains available during a bank API outage. |
+| S07 | Bank exchange rate history | Retain every validated change and the first successful quote each day indefinitely. Preserve gaps, isolate anomalies and apply the [rate selection rules](#rate-selection). |
 | S08 | Overall and category limits | For one month, a user can set an overall spending limit and separate category limits. An eligible expense updates the overall limit and its category limit, when configured. Each limit shows spending and the amount remaining. An expense can still be recorded after a limit is exceeded. |
 | S09 | Home analytics | Home shows current account balances, period income and expenses, net cash flow, spending by category, historical balances, and monthly limit usage. Results reconcile with recorded operations. Opening balances affect balance history, and transfer principal contributes zero to income and expense totals. Amounts identify their currency. |
-| S10 | Subscription calendar and automatic expenses | Add Subscription accepts a service name, next charge date, recurrence, price, currency, and account. The user enters the price and currency manually. The calendar shows upcoming charges. On the due date the tracker records one expense in Home and updates the chosen account's balance, including after a retry. Cross-currency charges follow the rules below. |
+| S10 | Subscription calendar and automatic expenses | Add Subscription accepts a service name, next charge date, recurrence, price, currency, and account. The user enters the price and currency manually. The calendar shows upcoming charges. Each due occurrence produces one dated expense and balance update once a usable amount exists, even after downtime or retries. Cross-currency charges follow the rules below. |
 | S11 | Administrator account controls | The administrator can list accounts and block them. A blocked account cannot sign in and its active sessions are revoked. Ordinary users cannot use administrative controls. The administrator's access to financial records follows the same ownership rules as any other user. |
-| S12 | Administrator background job status | The administrator can view the status and recent outcomes of bank rate updates and scheduled subscription expenses. Ordinary users cannot view administrative job status. |
+| S12 | Administrator job and rate controls | Only administrators can view recent rate and subscription job outcomes, inspect gaps, retry synchronization and approve or reject flagged quotes. These controls expose no private transactions. |
+
+### Rate selection
+
+- Support monobank and PrivatBank accounts in UAH, USD and EUR. Within one bank allow all nine currency combinations between distinct owned accounts. Between banks allow only UAH to UAH. Enforce this in the API and filter destinations in Home. Derive the bank from the accounts.
+- For transfers and subscriptions prefer the applicable direct bank quote. For USD/EUR without a direct quote, use the same bank's two legs through UAH and label the result as estimated. Use the bank's sale price when buying foreign currency with UAH and its purchase price when selling it. Switching the fixed side preserves the quote direction.
+- Default transfers to the current date and time. Allow backdating and select the most recent applicable observation at or before the operation. For current operations refresh stale quotes first. Use a five-minute freshness window by default. For older manual transfer quotes up to 24 hours old, warn and require confirmation. Beyond that configurable limit or without a quote, require a manual rate or actual amounts. Measure age relative to the operation.
+- Keep the applied rate, source and references to the original quotes for each conversion, including both legs when applicable. Manual rates may have no quote reference. A subsequent market move does not reprice a settled operation.
+- Report missing observations after downtime. Recover only matching historical data. Never fill a cashless bank gap with a cash rate, an NBU reference rate or a later market quote.
 
 ### Transfer calculation and editing
 
-- The user selects two accounts and a supported bank for a cross-currency transfer, then enters either the debit or the credit amount. The reverse control switches which amount is entered. The backend calculates the other amount and previews the rate, debit, credit, and applicable commission.
-- Include the commission when it is known. When the rate is available and the commission is unknown, show “Commission not included.”
+- The user selects two accounts and enters either debit or credit. Preview both amounts, rate, source and commission. Allow corrections to the rate, commission or both actual amounts. Derive the rate after accounting for a known fee. With an unknown fee, label the implied rate as effective.
+- Apply reliable operation-specific fees automatically. Distinguish `UNKNOWN`, confirmed `ZERO` and `KNOWN`. Show “Commission not included” for an unknown fee in a quote. Accept a fixed fee or percentage, added on top or withheld from the entered amount.
+- Count a transfer fee exactly once as a `Bank fees` system expense in reports, overall limits and any matching category limit. Update or remove its effect with the transfer. Never debit a fee twice.
 - The transaction list offers an edit action for a recorded transfer. When editing its commission, the form initially keeps the amount entered at creation fixed. The user can choose to keep the debit or credit fixed, and the backend recalculates the other amount.
 - Saving a correction replaces the original debit and credit effects together. Both account balances are recalculated from the corrected transfer and any later activity. For example, with a fixed credit of 100 EUR, correcting a 4,400 UAH debit to include a 44 UAH fee changes the debit to 4,444 UAH and preserves the 100 EUR credit.
 - If the user instead keeps the debit fixed at 4,400 UAH, a 44 UAH fee charged in UAH leaves 4,356 UAH to convert. At 44 UAH per EUR, the corrected credit is 99 EUR.
@@ -47,17 +56,20 @@ Administrator access adds account listing and blocking and background job status
 
 - A scheduled charge is recorded against the selected account in the tracker. If the subscription and account currencies differ, the backend calculates the charge using the applicable rate and commission from the bank associated with the account.
 - The expense in Home is shown in the account currency. The original amount and currency are retained to explain the conversion.
-- If the rate for the due date is unavailable, the tracker posts a provisional expense using the last applicable rate stored for that bank. When the rate for the charge becomes available, it corrects the same expense and the account balance together. The original charge date is preserved and the schedule produces only one expense for that date.
+- After downtime process every missed occurrence separately with its original due date and actual creation timestamp. Recalculate affected balances, reports and limits. Retrying the same schedule and due date must never duplicate an expense.
+- Use `CONFIRMED` for a charge with its applicable rate. If the due-date quote is missing, use the last applicable earlier bank rate as `PROVISIONAL`. Correct the same expense atomically if a matching quote arrives.
+- Without any usable rate, show `PENDING_RATE` in Calendar without posting an expense or changing the balance. Retry automatically and allow the owner of the subscription to retry or enter the actual debit.
+- Manual financial confirmation sets `MANUALLY_CONFIRMED`. Background work must preserve it until the user explicitly restores automatic calculation. Category and description edits alone do not disable automatic updates.
 
 ### Spending limit currency
 
-The user chooses one currency for the overall limit and all category limits. For each expense, convert the recorded account-currency amount using the official [National Bank of Ukraine exchange rate](https://bank.gov.ua/admin_uploads/article/Instr_API_KURS_VAL_Full_eng.pdf#page=3) effective on the expense date. Use the converted amount to calculate spending and the amount remaining. This calculation uses the official reference rate. Transfers and subscription conversions use the selected or associated bank as described above.
+The user chooses one currency for the overall limit and all category limits. For each expense, convert the recorded account-currency amount using the official [National Bank of Ukraine exchange rate](https://bank.gov.ua/admin_uploads/article/Instr_API_KURS_VAL_Full_eng.pdf#page=3) effective on the expense date. Use the converted amount to calculate spending and the amount remaining. This calculation uses the official reference rate. Transfers and subscription conversions use the associated bank as described above.
 
 For example, with limits set in UAH, a 10 EUR grocery expense valued at 440 UAH reduces the remaining overall limit and the remaining grocery limit by 440 UAH. The original amount is still 10 EUR in the transaction list. Later exchange-rate changes leave the conversion for that date unchanged.
 
 ## Constraints
 
-- The first release is local. Bank integrations supply rates and commission information. The tracker records activity and updates its own balances. Actual charges and transfers take place through the user's bank or subscription service.
+- The first release is local. Bank integrations supply rates and any reliably available commission information. The tracker records activity and updates its own balances. Actual charges and transfers take place through the user's bank or subscription service.
 - The first release uses conventional application development. AI, machine learning, PyTorch, stock price prediction, RAG, LLMs, vector databases, and AI agents are outside the current scope.
 - Review the [later-release candidates](#later-release-feature-candidates) and public deployment after local acceptance.
 
@@ -76,13 +88,14 @@ For example, with limits set in UAH, a 10 EUR grocery expense valued at 440 UAH 
 | Valid amounts and references | Income, expense, transfer, and limit amounts are strictly positive. Opening balances can be signed. An income or expense uses a category of the same kind. A transfer uses two distinct accounts and has no category. |
 | Ownership | Authorize each operation against the authenticated user. Validate the ownership of referenced accounts, categories, and schedules as well as that of the primary record. Apply the same financial ownership rules to the administrator. |
 | Atomic updates | Creation, editing, and deletion must keep transactions and balances consistent. Apply both sides of a transfer and any later correction together. Concurrent requests and background retries must preserve the same financial result without duplicate charges. |
+| Financial audit log | Record financial changes and automatic corrections atomically with the operation. Keep its ID, action, previous and new financial values, timestamp, user or system actor and reason for automatic changes. A history viewer is deferred. |
 | Balances and totals | An opening balance contributes to current and historical balances. It is excluded from income and cash flow totals. Transfer principal moves between accounts and is excluded from income, expenses, and limit usage. Archived accounts and categories still appear in the relevant history. |
 
 ## Design decisions to confirm during implementation
 
-- Confirm supported banks and currencies, monetary precision and rounding, and how to obtain an applicable bank commission.
-- Decide how to handle a scheduled charge when a bank and currency pair have no stored rate or its applicable commission is unavailable.
-- Decide how transfer commissions appear in spending reports and limits, and how multi-currency dashboard totals are presented beyond the agreed limit calculations.
+- In D04 define precision, rounding, percentage fee bases and fee currencies.
+- Specify subscription handling when a commission is unknown and limit conversion when an NBU rate is missing.
+- Define multi-currency dashboard totals beyond the agreed limit calculations.
 - Confirm which subscription intervals are supported, how a recurring charge behaves at month boundaries, and which local date applies when processing due or missed charges.
 - Define how the first administrator is provisioned. Confirm session and avatar handling before implementing identity and profile.
 
@@ -98,7 +111,7 @@ The application starts from the documented instructions with an empty database, 
 
 The routes below are a design contract for planning and illustrate same-currency operations. Update the account and transfer contracts for the [MVP cross-currency requirements](#transfer-calculation-and-editing). The implementation will publish schemas and examples through FastAPI OpenAPI and Swagger. Design extension APIs with their corresponding feature increments.
 
-The MVP also requires contracts for subscription schedules and expenses, administrative account blocking, and job status. Define these contracts with their backend increments using the [MVP acceptance criteria](#features-and-acceptance-criteria).
+The MVP also requires contracts for subscription schedules and expenses, administrative account blocking, job status, rate retries and anomaly decisions. Define these contracts with their backend increments using the [MVP acceptance criteria](#features-and-acceptance-criteria).
 
 ### Conventions
 
@@ -174,7 +187,7 @@ The response for a range with no activity returns zero flow totals and an empty 
 
 ## Draft data model
 
-This logical PostgreSQL draft illustrates same-currency operations. Revise it for the [cross-currency transfer rules](#transfer-calculation-and-editing) before the first finance migration. Confirm supported currencies and monetary precision and scale during that revision.
+This logical PostgreSQL draft illustrates same-currency operations. Revise it for the [cross-currency transfer rules](#transfer-calculation-and-editing) before the first finance migration. Confirm monetary precision and scale during that revision.
 
 Extend the draft as the related modules are designed. The table below lists the information the first-release model must represent. Exact columns, keys, and API payloads remain design work.
 
@@ -182,6 +195,7 @@ Extend the draft as the related modules are designed. The table below lists the 
 | --- | --- |
 | Identity and profile | An administrator role, account blocking and session revocation, and a reference to the uploaded avatar. |
 | Accounts and transfers | Account currency and bank association. A cross-currency transfer needs debit and credit amounts, their currencies, the rate and applicable commission, and which amount was fixed for calculation. |
+| Conversion and audit history | Operation time, applied rate, source, quote references, fee status and calculation method, manual confirmation and financial audit entries. |
 | Rate history | The source, currency pair or reference currency, rate, and the date or timestamp for which it applies. Preserve the context needed to distinguish a dated rate from a provisional fallback. |
 | Spending limits | The selected limit currency, calendar month, and optional expense category for each limit. Preserve the expense date used for conversion. |
 | Subscriptions and jobs | The service, recurrence, next due date, manually entered amount and currency, and selected account. Associate each recorded expense with its schedule and due date so a retry can update the same occurrence. Keep job status and recent outcomes available to the administrator. |
@@ -214,7 +228,7 @@ Use UUID identifiers, `NUMERIC` for amounts, `DATE` for effective dates and repo
 
 - On a given day, an account opened by that day has its opening balance plus all signed entries through that day. Earlier dates contribute nothing. Income adds, expenses subtract, and a transfer subtracts from its primary account and adds to its destination.
 - Require the entry date to be on or after the opening date of each affected account. Proposed rules allow negative balances and disallow recording future-dated entries. Keep the opening date and opening balance fixed after account creation in the MVP.
-- Treat reporting ranges as start-inclusive and end-exclusive. A calendar month spans its first day through the first day of the next month. Include archived-account history and exclude opening balances and transfers from income, expense, and category totals.
+- Treat reporting ranges as start-inclusive and end-exclusive. A calendar month spans its first day through the first day of the next month. Include archived-account history and exclude opening balances and transfer principal from income, expense, and category totals.
 - Aggregate end-of-day balances within a currency. Confirm the presentation of cross-currency dashboard totals in D04. An account's archive status does not alter its balance. Budget utilization uses the month's eligible expenses divided by the limit and can exceed 100%. A category limit counts only expenses in its category.
 - Archiving prevents assigning the record to a new transaction or budget, while existing references remain readable and may be retained on edit. Transaction deletion removes the entry and its balance effect. Use archive for accounts and categories so their history remains resolvable.
 
